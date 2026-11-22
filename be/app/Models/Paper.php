@@ -79,10 +79,23 @@ class Paper extends Model
             // The database has already let go of the paper; the moment may need a new cover.
             $paper->moment?->syncCover();
 
-            if ($paper->thumbnail_path) {
-                Storage::disk(config('filament.default_filesystem_disk'))->delete($paper->thumbnail_path);
-            }
+            Storage::disk(config('filament.default_filesystem_disk'))->delete($paper->filePaths());
         });
+    }
+
+    /**
+     * Get the path of every file stored for this paper: the paper, its thumbnail and clip paper,
+     * and each photo with its clip.
+     *
+     * @return list<string>
+     */
+    public function filePaths(): array
+    {
+        return collect([$this->file_path, $this->thumbnail_path, $this->clip_path])
+            ->merge(collect($this->photos)->flatMap(fn (array $photo): array => [$photo['file_path'], $photo['clip_path']]))
+            ->filter()
+            ->values()
+            ->all();
     }
 
     /**
