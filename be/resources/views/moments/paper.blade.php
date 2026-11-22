@@ -79,7 +79,9 @@
         </div>
 
         <div class="moment-focus">
-            <img src="{{ $paperUrl }}" alt="Photo {{ $number }}">
+            <div class="moment-preload">
+                <img src="{{ $paperUrl }}" alt="Photo {{ $number }}">
+            </div>
             @if ($clipUrl)
                 <video src="{{ $clipUrl }}" autoplay muted loop playsinline></video>
             @endif

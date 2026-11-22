@@ -215,7 +215,9 @@ video {
     height: auto;
     background: var(--moment-placeholder);
     box-shadow: 0 25px 45px var(--moment-shadow);
-    transition: transform 1s cubic-bezier(0.2, 0.7, 0.2, 1);
+    transition:
+        transform 1s cubic-bezier(0.2, 0.7, 0.2, 1),
+        opacity 0.6s ease;
 }
 
 .moment-entry:hover img {
@@ -384,14 +386,73 @@ video {
     gap: 30px;
 }
 
-.moment-focus img,
+.moment-focus .moment-preload,
 .moment-focus video {
     justify-self: center;
+    max-width: 100%;
+}
+
+.moment-focus img,
+.moment-focus video {
+    display: block;
     width: auto;
     max-width: 100%;
     height: auto;
     max-height: 85vh;
     box-shadow: 0 35px 60px var(--moment-shadow-strong);
+    transition: opacity 0.6s ease;
+}
+
+/* While a paper is loading it is held at the 85vh it will show at. */
+.moment-focus .moment-preload.is-loading {
+    width: min(100%, calc(85vh * var(--moment-paper-ratio)));
+}
+
+/*
+ * A paper still downloading: its space is held at a paper's shape under a shimmer, then it fades
+ * in. Only the layout's script sets `is-loading`, so without it papers simply show as they load.
+ */
+.moment-preload {
+    --moment-paper-ratio: 1250 / 1844;
+    position: relative;
+}
+
+.moment-preload.is-loading {
+    aspect-ratio: var(--moment-paper-ratio);
+    overflow: hidden;
+    background: var(--moment-placeholder);
+}
+
+.moment-preload.is-loading::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(100deg, transparent 35%, rgba(var(--moment-ink), 0.08) 50%, transparent 65%) 0 0 / 250% 100%;
+    animation: moment-shimmer 1.6s linear infinite;
+}
+
+.moment-preload.is-loading img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+}
+
+@keyframes moment-shimmer {
+    from {
+        background-position: 100% 0;
+    }
+
+    to {
+        background-position: 0 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .moment-preload.is-loading::after {
+        animation: none;
+    }
 }
 
 .moment-pager {

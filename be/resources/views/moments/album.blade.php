@@ -41,7 +41,9 @@
                 <div class="moment-grid">
                     @foreach ($page as $entry)
                         <a class="moment-entry" href="{{ $entry['url'] }}">
-                            <img src="{{ $entry['paperUrl'] }}" alt="Photo {{ $entry['number'] }}" loading="lazy">
+                            <div class="moment-preload">
+                                <img src="{{ $entry['paperUrl'] }}" alt="Photo {{ $entry['number'] }}" loading="lazy">
+                            </div>
                             @if ($entry['hasNote'])
                                 <span class="moment-entry-note" role="img" aria-label="Has a message">💌</span>
                             @endif

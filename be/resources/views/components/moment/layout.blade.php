@@ -60,6 +60,20 @@
                     timeStyle: 'short',
                 })
             }
+
+            {{-- Papers are full-size PNGs: hold each one's space with a shimmer until it has downloaded. --}}
+            for (const preload of document.querySelectorAll('.moment-preload')) {
+                const image = preload.querySelector('img');
+
+                if (image.complete) {
+                    continue;
+                }
+
+                const reveal = () => preload.classList.remove('is-loading');
+                preload.classList.add('is-loading');
+                image.addEventListener('load', reveal, { once: true });
+                image.addEventListener('error', reveal, { once: true });
+            }
         </script>
     </body>
 </html>
