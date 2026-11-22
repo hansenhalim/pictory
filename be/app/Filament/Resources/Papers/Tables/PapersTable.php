@@ -21,8 +21,9 @@ class PapersTable
     {
         return $table
             ->columns([
-                ImageColumn::make('file_path')
-                    ->label('Paper'),
+                ImageColumn::make('thumbnail_path')
+                    ->label('Paper')
+                    ->state(fn (Paper $record): string => $record->thumbnailOrFilePath()),
                 TextColumn::make('ref')
                     ->searchable(),
                 TextColumn::make('qrCard.label')

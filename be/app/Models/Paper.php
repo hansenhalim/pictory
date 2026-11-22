@@ -8,8 +8,10 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Facades\Storage;
 
 /**
+ * @property string|null $thumbnail_path The paper scaled down for admin tables, once `RenderPaperThumbnail` has made it.
  * @property string|null $clip_path The clip paper: the paper as a video, its slots playing their behind-the-scenes clips.
  * @property non-empty-list<array{file_path: string, clip_path: string|null}> $photos The photos taken in the session, one per slot in slot order, each with the behind-the-scenes clip recorded during the countdown before it, if the kiosk made one.
  * @property string|null $feedback A guest's rating of the photobooth for staff, asked after they download the soft copy, as `FEEDBACK_TEMPLATE` fills it.
@@ -76,7 +78,19 @@ class Paper extends Model
         static::deleted(function (self $paper): void {
             // The database has already let go of the paper; the moment may need a new cover.
             $paper->moment?->syncCover();
+
+            if ($paper->thumbnail_path) {
+                Storage::disk(config('filament.default_filesystem_disk'))->delete($paper->thumbnail_path);
+            }
         });
+    }
+
+    /**
+     * Get the path of the paper's thumbnail, or of the paper itself until its thumbnail is rendered.
+     */
+    public function thumbnailOrFilePath(): string
+    {
+        return $this->thumbnail_path ?? $this->file_path;
     }
 
     /**

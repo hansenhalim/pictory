@@ -38,8 +38,9 @@ class PapersRelationManager extends RelationManager
         return $table
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('qrCard'))
             ->columns([
-                ImageColumn::make('file_path')
+                ImageColumn::make('thumbnail_path')
                     ->label('Paper')
+                    ->state(fn (Paper $record): string => $record->thumbnailOrFilePath())
                     ->imageHeight('6rem'),
                 TextColumn::make('number')
                     ->label('#')

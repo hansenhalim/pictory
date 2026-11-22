@@ -22,8 +22,9 @@ class AddablePapersTable
         return $table
             ->query(Paper::query()->whereNull('moment_id')->with('qrCard'))
             ->columns([
-                ImageColumn::make('file_path')
+                ImageColumn::make('thumbnail_path')
                     ->label('Paper')
+                    ->state(fn (Paper $record): string => $record->thumbnailOrFilePath())
                     ->imageHeight('6rem'),
                 TextColumn::make('frame_id')
                     ->label('Frame')

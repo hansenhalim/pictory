@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StorePaperRequest;
 use App\Jobs\RenderClipPaper;
+use App\Jobs\RenderPaperThumbnail;
 use App\Models\Frame;
 use App\Models\Paper;
 use App\Models\ShortCode;
@@ -21,7 +22,8 @@ class PaperController extends Controller
     /**
      * Store a kiosk session: its rendered paper, its photos and the short code printed on it.
      * Each photo may come with a behind-the-scenes clip, sent under the photo's index. When
-     * every slot of the session's frame has one, its clip paper is rendered on the queue.
+     * every slot of the session's frame has one, its clip paper is rendered on the queue, as is
+     * the paper's thumbnail.
      *
      * Kiosks retry uploads until they succeed, so a session that is already stored is
      * acknowledged without storing it again. A replacement code is reserved for each
@@ -80,8 +82,9 @@ class PaperController extends Controller
 
         [$paper, $replacementCode] = $stored;
 
-        // A clip paper that fails to render or queue never fails the upload, which is already
-        // stored; on the sync queue it renders right here. The admin can render it again.
+        // A clip paper or thumbnail that fails to render or queue never fails the upload, which
+        // is already stored; on the sync queue they render right here. The admin can render the
+        // clip paper again, and `papers:thumbnails` queues any missing thumbnail.
         if ($paper->canRenderClipPaper()) {
             // A block, not an arrow function: a pending dispatch is only sent once it is
             // destructed, which has to happen inside `rescue`.
@@ -89,6 +92,10 @@ class PaperController extends Controller
                 RenderClipPaper::dispatch($paper);
             });
         }
+
+        rescue(function () use ($paper): void {
+            RenderPaperThumbnail::dispatch($paper);
+        });
 
         return $this->stored($ref, $replacementCode, status: 201);
     }

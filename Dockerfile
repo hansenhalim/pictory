@@ -62,14 +62,16 @@ RUN npm run build
 
 # ---------------------------------------------------------------------------
 # Base PHP runtime: FrankenPHP (Caddy + PHP 8.5 on Debian trixie), the extensions
-# Laravel, Filament and the app need, plus ffmpeg (clip papers are rendered with ffmpeg,
-# see RenderClipPaper / RenderMomentCover). install-php-extensions removes the build
+# Laravel, Filament and the app need (gd makes paper thumbnails, see RenderPaperThumbnail),
+# plus ffmpeg (clip papers are rendered with ffmpeg, see RenderClipPaper / RenderMomentCover). install-php-extensions removes the build
 # dependencies it pulls in, so only the runtime libraries stay.
 # ---------------------------------------------------------------------------
 FROM dunglas/frankenphp:latest AS base
 
 # pcntl lets `queue:work` stop gracefully on SIGTERM and enforce each job's $timeout.
-RUN install-php-extensions intl zip pdo_pgsql pcntl \
+RUN install-php-extensions intl zip pdo_pgsql pcntl gd \
+    # Fail the build early if gd cannot write the WebP thumbnails.
+    && php -r 'exit(gd_info()["WebP Support"] ? 0 : 1);' \
     && apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/* \
