@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\FrameImageController;
 use App\Http\Controllers\Api\PaperCardController;
 use App\Http\Controllers\Api\PaperController;
 use App\Http\Controllers\Api\ShortCodeController;
+use App\Http\Controllers\InvoicePdfController;
 use App\Http\Controllers\PaperFeedbackController;
 use App\Http\Controllers\PaperNoteController;
 use App\Http\Controllers\QrDeckPrintController;
@@ -44,6 +45,7 @@ Route::prefix('/m/{slug}')->where(['slug' => '[A-Za-z0-9-]+'])->name('moments.')
 
 Route::middleware('auth')->group(function () {
     Route::get('/admin/qr-cards/print/{deck}', [QrDeckPrintController::class, 'show'])->whereNumber('deck')->name('qr-cards.print');
+    Route::get('/admin/invoices/{invoice}/pdf', [InvoicePdfController::class, 'show'])->whereNumber('invoice')->name('invoices.pdf');
 
     /*
      * The kiosk is cross-origin isolated so it can drive a DSLR with web-gphoto2 (see fe/vite.config.ts).
