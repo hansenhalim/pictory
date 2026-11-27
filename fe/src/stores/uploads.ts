@@ -60,6 +60,8 @@ export const useUploadsStore = defineStore('uploads', () => {
   async function upload(pending: PendingUpload) {
     const form = new FormData()
     form.append('ref', pending.ref)
+    // Dated when it was shot, not when it reaches the server, which may be much later if offline.
+    form.append('taken_at', new Date(pending.createdAt).toISOString())
 
     if (pending.frameId !== undefined) {
       form.append('frame_id', String(pending.frameId))

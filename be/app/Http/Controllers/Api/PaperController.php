@@ -28,6 +28,9 @@ class PaperController extends Controller
      * Kiosks retry uploads until they succeed, so a session that is already stored is
      * acknowledged without storing it again. A replacement code is reserved for each
      * code used, keeping the kiosk's pool topped up.
+     *
+     * The paper is dated when the kiosk took it, not when it arrived, which can be much later for
+     * a kiosk that went offline; never later than now, in case the kiosk's clock runs ahead.
      */
     public function store(StorePaperRequest $request): JsonResponse
     {
@@ -49,11 +52,18 @@ class PaperController extends Controller
             ->all();
         $storedPaths = collect($photos)->flatten()->filter()->push($paperPath)->all();
         $frameId = Frame::query()->whereKey($request->integer('frame_id'))->value('id');
+        $takenAt = $request->filled('taken_at') ? $request->date('taken_at')->setTimezone(config('app.timezone'))->min(now()) : now();
 
         try {
             /** @var array{Paper, ?string} $stored */
-            $stored = DB::transaction(function () use ($request, $ref, $paperPath, $photos, $frameId): array {
-                $paper = Paper::query()->create(['ref' => $ref, 'frame_id' => $frameId, 'file_path' => $paperPath, 'photos' => $photos]);
+            $stored = DB::transaction(function () use ($request, $ref, $paperPath, $photos, $frameId, $takenAt): array {
+                $paper = Paper::query()->forceCreate([
+                    'ref' => $ref,
+                    'frame_id' => $frameId,
+                    'file_path' => $paperPath,
+                    'photos' => $photos,
+                    'created_at' => $takenAt,
+                ]);
 
                 if (! $request->filled('code')) {
                     return [$paper, null];

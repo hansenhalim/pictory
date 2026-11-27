@@ -21,6 +21,8 @@ class StorePaperRequest extends FormRequest
             'ref' => ['required', 'uuid'],
             // Not checked against the frames table: a session can sit offline in a kiosk while its frame is deleted.
             'frame_id' => ['nullable', 'integer'],
+            // When the kiosk finished the session, which can be long before an offline kiosk uploads it.
+            'taken_at' => ['nullable', 'date'],
             'code' => ['nullable', 'string', 'size:'.ShortCode::LENGTH],
             'paper' => ['required', 'image', 'mimes:png', 'max:20480'],
             'photos' => ['required', 'array', 'min:1', 'max:'.Frame::MAX_SLOTS],
