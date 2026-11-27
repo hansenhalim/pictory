@@ -40,6 +40,10 @@ const crossOriginIsolation = {
 // https://vite.dev/config/
 export default defineConfig({
   base: '/kiosk/',
+  // Shown in the kiosk's settings, so the operator can tell which build the kiosk is running.
+  define: {
+    __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
+  },
   plugins: [
     vue(),
     vueDevTools(),

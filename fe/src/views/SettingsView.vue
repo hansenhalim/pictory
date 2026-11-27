@@ -32,6 +32,11 @@ const printerStatus = ref<{ isReady: boolean; message: string; sheetsLeft: numbe
 const isTestingPrinter = ref(false)
 const isRetryingUploads = ref(false)
 
+const lastUpdatedAt = new Date(__BUILD_TIME__).toLocaleString(undefined, {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+})
+
 const waitingSessions = computed(() => {
   const count = uploadsStore.pendingCount
 
@@ -466,5 +471,7 @@ onMounted(() => {
         Retry now
       </button>
     </div>
+
+    <p class="text-center text-sm text-neutral-500">Last updated {{ lastUpdatedAt }}</p>
   </main>
 </template>
