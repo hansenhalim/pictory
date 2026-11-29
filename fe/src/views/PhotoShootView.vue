@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useObjectUrl } from '@vueuse/core'
 import KioskButton from '@/components/KioskButton.vue'
@@ -54,6 +54,9 @@ const capturedClip = ref<Blob | null>(null)
 const isRecording = ref(false)
 const isFinishing = ref(false)
 const hasFinishFailed = ref(false)
+
+/** The live view is hidden under a taken photo, so it waits until the photo is saved or retaken. */
+watch(captured, (photo) => (photo ? camera?.pause?.() : camera?.resume?.()))
 
 let isLeaving = false
 let stream: MediaStream | null = null

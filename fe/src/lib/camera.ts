@@ -1,4 +1,4 @@
-import type { Context, Module } from 'web-gphoto2/libapi'
+import type { Config, Context, Module } from 'web-gphoto2/libapi'
 import { canvasToBlob } from '@/lib/render'
 
 /** Where photos come from: a webcam, or a DSLR driven over WebUSB. */
@@ -7,6 +7,9 @@ export interface Camera {
   start(): Promise<MediaStream>
   /** Take a photo as a JPEG. */
   capture(): Promise<Blob>
+  /** Hold the live view on its last frame, e.g. while a photo is shown over it. */
+  pause?(): void
+  resume?(): void
   stop(): void
 }
 
@@ -120,6 +123,7 @@ const PTP_CAMERA_FILTER = { classCode: 6, subclassCode: 1 }
  */
 class DslrConnection {
   isClosed = false
+  private hasViewfinderSetting = true
   private queue: Promise<unknown> = Promise.resolve()
   private readonly listeners = new AbortController()
 
@@ -163,12 +167,53 @@ class DslrConnection {
     return result
   }
 
+  /**
+   * Switch the camera's own live view off, so it does not stay on between shoots. Only some
+   * gPhoto2 drivers, e.g. Canon's and Nikon's, have a setting for it. The next live view frame
+   * switches it back on.
+   */
+  turnOffViewfinder(): Promise<void> {
+    if (!this.hasViewfinderSetting) {
+      return Promise.resolve()
+    }
+
+    return this.run(async (context) => {
+      const viewfinder = findConfig(await context.configToJS(), 'viewfinder')
+
+      // Reading the whole config is slow, so a camera without the setting is not asked again.
+      if (viewfinder?.type !== 'toggle' || viewfinder.readonly) {
+        this.hasViewfinderSetting = false
+        return
+      }
+
+      if (viewfinder.value) {
+        await context.setConfigValue('viewfinder', false)
+      }
+    })
+  }
+
   /** Throw the instance away. Calling into it could crash again, so it is not shut down cleanly. */
   close() {
     if (!this.isClosed) {
       this.isClosed = true
       this.listeners.abort()
       terminateThreads(this.module)
+    }
+  }
+}
+
+function findConfig(config: Config, name: string): Config | undefined {
+  if (config.name === name) {
+    return config
+  }
+
+  if (config.type === 'window' || config.type === 'section') {
+    for (const child of Object.values(config.children)) {
+      const found = findConfig(child, name)
+
+      if (found) {
+        return found
+      }
     }
   }
 }
@@ -230,6 +275,9 @@ export class DslrCamera implements Camera {
   private stream: MediaStream | null = null
   private isStarted = false
   private isStopped = false
+  private isPaused = false
+  /** Wakes the paused live view loop. */
+  private wake: (() => void) | null = null
 
   async start(): Promise<MediaStream> {
     this.isStarted = true
@@ -259,11 +307,29 @@ export class DslrCamera implements Camera {
     return encodeScaledPhoto(image)
   }
 
+  /** Stops pulling live view frames over USB until `resume()`. The stream keeps the last frame. */
+  pause() {
+    this.isPaused = true
+  }
+
+  resume() {
+    this.isPaused = false
+    this.wake?.()
+  }
+
   /** Stops the live view, leaving the camera connected for the next shoot. */
   stop() {
     this.isStopped = true
+    this.wake?.()
     this.stream?.getTracks().forEach((track) => track.stop())
     this.stream = null
+
+    if (this.isStarted) {
+      // Queued after any frame still being taken. A camera that is gone has nothing to turn off.
+      void dslrConnection
+        .then((connection) => (connection?.isClosed ? undefined : connection?.turnOffViewfinder()))
+        .catch((error: unknown) => console.error(error))
+    }
   }
 
   /** Each call reconnects if the connection was closed, so a crash costs one frame or photo. */
@@ -278,6 +344,12 @@ export class DslrCamera implements Camera {
   /** Paint live view frames until stopped. A frame fails now and then, e.g. while the camera is busy. */
   private async preview() {
     while (!this.isStopped) {
+      if (this.isPaused) {
+        await new Promise<void>((resolve) => (this.wake = resolve))
+        this.wake = null
+        continue
+      }
+
       try {
         await this.showPreviewFrame()
       } catch (error) {
