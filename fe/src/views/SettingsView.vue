@@ -1,9 +1,26 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  useTemplateRef,
+  watch,
+} from 'vue'
 import { useRouter } from 'vue-router'
 import { useIntervalFn, useNow, useOnline } from '@vueuse/core'
+import SettingStepper from '@/components/SettingStepper.vue'
 import { checkAgent, LOW_SHEETS, powerKiosk, type PowerAction } from '@/lib/agent'
-import { chooseDslr, DslrCamera, listCameras, listDslrs } from '@/lib/camera'
+import {
+  chooseDslr,
+  DslrCamera,
+  listCameras,
+  listDslrs,
+  type ExposureSetting,
+  type ExposureSettingName,
+} from '@/lib/camera'
 import { canRecordClips } from '@/lib/clip'
 import { useDeviceStore } from '@/stores/device'
 import { useFramesStore } from '@/stores/frames'
@@ -25,7 +42,11 @@ const isClipRecordingSupported = canRecordClips()
 const cameraError = ref<string | null>(null)
 const dslrs = ref<string[]>([])
 const dslrStatus = ref<{ isReady: boolean; message: string } | null>(null)
-const isTestingDslr = ref(false)
+const isStartingDslr = ref(false)
+const dslrPreview = shallowRef<DslrCamera | null>(null)
+const dslrVideo = useTemplateRef('dslrVideo')
+const exposureSettings = ref<ExposureSetting[]>([])
+const isChangingExposure = ref(false)
 const printerStatus = ref<{ isReady: boolean; message: string; sheetsLeft: number | null } | null>(
   null,
 )
@@ -78,12 +99,24 @@ const themes = [
   { value: 'light', label: 'Light' },
 ] as const
 
+const MIN_COUNTDOWN = 1
+const MAX_COUNTDOWN = 10
+
 const countdownSeconds = computed({
   get: () => settingsStore.settings.countdownSeconds,
   set: (seconds: number) => {
-    settingsStore.settings.countdownSeconds = Math.min(10, Math.max(1, Math.round(seconds) || 3))
+    settingsStore.settings.countdownSeconds = Math.min(
+      MAX_COUNTDOWN,
+      Math.max(MIN_COUNTDOWN, Math.round(seconds) || 3),
+    )
   },
 })
+
+const exposureAbbreviations: Record<ExposureSettingName, string> = {
+  iso: 'ISO',
+  shutterspeed: 'SS',
+  whitebalance: 'WB',
+}
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -126,24 +159,66 @@ async function chooseCamera() {
   await loadDslrs()
 }
 
-/** Connect and take one live view frame, which is what the shoot screen needs first. */
-async function testDslr() {
-  isTestingDslr.value = true
+/** Show the DSLR's live view with its exposure settings, to check the camera and set it up. */
+async function startDslrPreview() {
+  isStartingDslr.value = true
   dslrStatus.value = null
 
   const camera = new DslrCamera()
 
   try {
-    await camera.start()
-    dslrStatus.value = { isReady: true, message: 'The camera is ready.' }
+    const stream = await camera.start()
+
+    dslrPreview.value = camera
+    await nextTick()
+
+    if (dslrVideo.value) {
+      dslrVideo.value.srcObject = stream
+    }
+
+    exposureSettings.value = await camera.exposureSettings()
   } catch (error) {
+    camera.stop()
+    dslrPreview.value = null
     dslrStatus.value = {
       isReady: false,
       message: `Could not start the camera. ${errorMessage(error)}`,
     }
   } finally {
-    camera.stop()
-    isTestingDslr.value = false
+    isStartingDslr.value = false
+  }
+}
+
+function stopDslrPreview() {
+  dslrPreview.value?.stop()
+  dslrPreview.value = null
+  exposureSettings.value = []
+}
+
+/** The choice one notch along the camera's list, or null at its end. */
+function exposureStep(setting: ExposureSetting, direction: -1 | 1): string | null {
+  const index = setting.choices.indexOf(setting.value)
+
+  return setting.choices[index === -1 ? 0 : index + direction] ?? null
+}
+
+async function changeExposure(name: ExposureSettingName, value: string) {
+  if (!dslrPreview.value) {
+    return
+  }
+
+  isChangingExposure.value = true
+  dslrStatus.value = null
+
+  try {
+    exposureSettings.value = await dslrPreview.value.setExposureSetting(name, value)
+  } catch (error) {
+    dslrStatus.value = {
+      isReady: false,
+      message: `The camera did not take that setting. ${errorMessage(error)}`,
+    }
+  } finally {
+    isChangingExposure.value = false
   }
 }
 
@@ -198,6 +273,17 @@ function launch() {
   void shortCodesStore.topUp().catch(() => {})
   void router.push({ name: 'frames' })
 }
+
+watch(
+  () => settingsStore.settings.cameraSource,
+  (source) => {
+    if (source !== 'dslr') {
+      stopDslrPreview()
+    }
+  },
+)
+
+onBeforeUnmount(stopDslrPreview)
 
 onMounted(() => {
   void deviceStore.requestPersistentStorage()
@@ -303,9 +389,9 @@ onMounted(() => {
         </div>
       </div>
 
-      <label v-if="settingsStore.settings.cameraSource === 'webcam'" class="block space-y-1">
-        <span class="text-sm text-neutral-400">Device</span>
+      <div v-if="settingsStore.settings.cameraSource === 'webcam'" class="space-y-1">
         <select
+          aria-label="Device"
           v-model="settingsStore.settings.cameraDeviceId"
           class="w-full rounded bg-neutral-800 px-3 py-2"
         >
@@ -314,11 +400,10 @@ onMounted(() => {
             {{ camera.label || camera.deviceId }}
           </option>
         </select>
-        <span v-if="cameraError" class="text-sm text-red-400">{{ cameraError }}</span>
-      </label>
+        <p v-if="cameraError" class="text-sm text-red-400">{{ cameraError }}</p>
+      </div>
 
-      <div v-else-if="settingsStore.settings.cameraSource === 'dslr'" class="space-y-1">
-        <span class="text-sm text-neutral-400">Device</span>
+      <div v-else-if="settingsStore.settings.cameraSource === 'dslr'" class="space-y-2">
         <div class="flex gap-3">
           <p class="min-w-0 flex-1 truncate rounded bg-neutral-800 px-3 py-2">
             {{ dslrs.length > 0 ? dslrs.join(', ') : 'No allowed camera is connected' }}
@@ -327,12 +412,21 @@ onMounted(() => {
             Choose
           </button>
           <button
+            v-if="dslrPreview"
+            type="button"
+            class="rounded bg-neutral-700 px-4 py-2"
+            @click="stopDslrPreview"
+          >
+            Stop preview
+          </button>
+          <button
+            v-else
             type="button"
             class="rounded bg-neutral-700 px-4 py-2 disabled:opacity-40"
-            :disabled="isTestingDslr"
-            @click="testDslr"
+            :disabled="isStartingDslr"
+            @click="startDslrPreview"
           >
-            {{ isTestingDslr ? 'Testing…' : 'Test camera' }}
+            {{ isStartingDslr ? 'Starting…' : 'Start preview' }}
           </button>
         </div>
         <p
@@ -342,50 +436,101 @@ onMounted(() => {
         >
           {{ dslrStatus.message }}
         </p>
+
+        <div v-if="dslrPreview" class="flex flex-wrap items-center gap-4">
+          <video
+            ref="dslrVideo"
+            autoplay
+            muted
+            playsinline
+            class="w-56 rounded bg-black"
+            :class="{
+              '-scale-x-100': settingsStore.settings.mirrorPreview,
+              'rotate-180': settingsStore.settings.rotateLiveView,
+            }"
+          />
+
+          <div class="space-y-2">
+            <p v-if="exposureSettings.length === 0" class="text-sm text-neutral-400">
+              Reading the camera's settings…
+            </p>
+            <div
+              v-for="setting in exposureSettings"
+              :key="setting.name"
+              class="flex items-center gap-3"
+            >
+              <abbr
+                :title="setting.label"
+                class="w-8 shrink-0 text-sm text-neutral-400 no-underline"
+              >
+                {{ exposureAbbreviations[setting.name] }}
+              </abbr>
+              <SettingStepper
+                class="w-44"
+                :label="setting.label"
+                :value="setting.value"
+                :can-step-back="
+                  !setting.isReadonly && !isChangingExposure && !!exposureStep(setting, -1)
+                "
+                :can-step-forward="
+                  !setting.isReadonly && !isChangingExposure && !!exposureStep(setting, 1)
+                "
+                :is-dimmed="setting.isReadonly"
+                @back="changeExposure(setting.name, exposureStep(setting, -1)!)"
+                @forward="changeExposure(setting.name, exposureStep(setting, 1)!)"
+              />
+            </div>
+            <p
+              v-if="exposureSettings.some((setting) => setting.isReadonly)"
+              class="text-xs text-neutral-500"
+            >
+              Dimmed settings are locked by the mode dial. Set it to M to change them.
+            </p>
+          </div>
+        </div>
       </div>
 
       <p v-if="settingsStore.settings.cameraSource === 'upload'" class="text-sm text-neutral-400">
         The operator picks a photo file for each slot. Photos are cropped to fit like camera shots,
-        are not mirrored, and have no behind-the-scenes clips.
+        are not mirrored, and have no recorded clips.
       </p>
 
       <template v-else>
-        <label class="flex items-center gap-3">
-          <input v-model="settingsStore.settings.mirrorPreview" type="checkbox" class="size-5" />
-          <span>Mirror the preview</span>
-        </label>
-
-        <label
-          v-if="settingsStore.settings.cameraSource === 'dslr'"
-          class="flex items-center gap-3"
-        >
-          <input v-model="settingsStore.settings.rotateLiveView" type="checkbox" class="size-5" />
-          <span>Rotate 180°</span>
-        </label>
-
-        <div class="space-y-1">
-          <label class="flex items-center gap-3">
-            <input v-model="settingsStore.settings.recordClips" type="checkbox" class="size-5" />
-            <span>Behind the scenes</span>
+        <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
+          <label class="flex items-center gap-2">
+            <input v-model="settingsStore.settings.mirrorPreview" type="checkbox" class="size-5" />
+            <span>Mirror</span>
           </label>
-          <p
-            v-if="settingsStore.settings.recordClips && !isClipRecordingSupported"
-            class="text-sm text-red-400"
+          <label
+            v-if="settingsStore.settings.cameraSource === 'dslr'"
+            class="flex items-center gap-2"
           >
-            This browser cannot record AV1 video, so no clips are made.
-          </p>
+            <input v-model="settingsStore.settings.rotateLiveView" type="checkbox" class="size-5" />
+            <span>Rotate 180°</span>
+          </label>
+          <label class="flex items-center gap-2">
+            <input v-model="settingsStore.settings.recordClips" type="checkbox" class="size-5" />
+            <span>Record clip</span>
+          </label>
+          <div class="flex items-center gap-2">
+            <span>Countdown</span>
+            <SettingStepper
+              class="w-28"
+              label="Countdown"
+              :value="`${countdownSeconds}s`"
+              :can-step-back="countdownSeconds > MIN_COUNTDOWN"
+              :can-step-forward="countdownSeconds < MAX_COUNTDOWN"
+              @back="countdownSeconds--"
+              @forward="countdownSeconds++"
+            />
+          </div>
         </div>
-
-        <label class="block space-y-1">
-          <span class="text-sm text-neutral-400">Countdown (seconds)</span>
-          <input
-            v-model.number="countdownSeconds"
-            type="number"
-            min="1"
-            max="10"
-            class="w-24 rounded bg-neutral-800 px-3 py-2"
-          />
-        </label>
+        <p
+          v-if="settingsStore.settings.recordClips && !isClipRecordingSupported"
+          class="text-sm text-red-400"
+        >
+          This browser cannot record AV1 video, so no clips are made.
+        </p>
       </template>
     </section>
 

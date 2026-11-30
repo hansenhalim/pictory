@@ -1,4 +1,4 @@
-import type { Context, Module } from 'web-gphoto2/libapi'
+import type { Config, Context, Module } from 'web-gphoto2/libapi'
 import { canvasToBlob } from '@/lib/render'
 
 /** Where photos come from: a webcam, or a DSLR driven over WebUSB. */
@@ -259,6 +259,20 @@ export class DslrCamera implements Camera {
     return encodeScaledPhoto(image)
   }
 
+  /** The camera's ISO, shutter speed and white balance, leaving out any it does not offer. */
+  async exposureSettings(): Promise<ExposureSetting[]> {
+    const config = await this.call((camera) => camera.configToJS())
+
+    return exposureSettingsIn(config)
+  }
+
+  /** Change one exposure setting, then read them back, since the camera may land elsewhere. */
+  async setExposureSetting(name: ExposureSettingName, value: string): Promise<ExposureSetting[]> {
+    await this.call((camera) => camera.setConfigValue(name, value))
+
+    return this.exposureSettings()
+  }
+
   /** Stops the live view, leaving the camera connected for the next shoot. */
   stop() {
     this.isStopped = true
@@ -301,6 +315,60 @@ export class DslrCamera implements Camera {
     this.context.drawImage(frame, 0, 0)
     frame.close()
   }
+}
+
+/** gPhoto2's names for the exposure settings the kiosk lets the operator change. */
+export type ExposureSettingName = 'iso' | 'shutterspeed' | 'whitebalance'
+
+export interface ExposureSetting {
+  name: ExposureSettingName
+  label: string
+  value: string
+  /** In the camera's order, which runs from one end of the dial to the other. */
+  choices: string[]
+  /** Set by the mode dial, e.g. shutter speed outside M and S. */
+  isReadonly: boolean
+}
+
+const exposureLabels: Record<ExposureSettingName, string> = {
+  iso: 'ISO',
+  shutterspeed: 'Shutter speed',
+  whitebalance: 'White balance',
+}
+
+function exposureSettingsIn(config: Config): ExposureSetting[] {
+  const found = new Map<string, Config>()
+
+  function collect(node: Config) {
+    if (node.type === 'window' || node.type === 'section') {
+      Object.values(node.children).forEach(collect)
+    } else if (!found.has(node.name)) {
+      found.set(node.name, node)
+    }
+  }
+
+  collect(config)
+
+  return (Object.keys(exposureLabels) as ExposureSettingName[]).flatMap((name) => {
+    const node = found.get(name)
+
+    if (!node || (node.type !== 'menu' && node.type !== 'radio')) {
+      return []
+    }
+
+    // A bulb exposure lasts until it is told to end, which would hang the capture.
+    const choices = node.choices.filter((choice) => choice === node.value || !/bulb/i.test(choice))
+
+    return [
+      {
+        name,
+        label: exposureLabels[name],
+        value: node.value,
+        choices,
+        isReadonly: node.readonly,
+      },
+    ]
+  })
 }
 
 /** Show Chrome's list of USB cameras, so the operator can allow the kiosk to use one. Needs a tap. */
