@@ -10,8 +10,8 @@
 #
 # It installs CUPS with Gutenprint, adds the USB DNP DS-RX1 as the CUPS printer "DS-RX1",
 # installs the latest agent build from the rolling `agent-latest` GitHub release as a systemd
-# service listening on 0.0.0.0:8001, and pre-grants https://pictory.id Local Network Access in
-# Chrome and Chromium.
+# service listening on 0.0.0.0:8001, lets that service power off and restart the machine
+# through polkit, and pre-grants https://pictory.id Local Network Access in Chrome and Chromium.
 #
 # It also turns an MT7921AU USB Wi-Fi adapter into a Wi-Fi 6 access point (5 GHz, 80 MHz) that
 # shares the kiosk's internet connection, and makes NetworkManager prefer a phone's USB
@@ -63,12 +63,39 @@ check_system() {
 }
 
 install_packages() {
-  say "Installing CUPS and Gutenprint"
+  say "Installing CUPS, Gutenprint and polkit"
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
   apt-get install -y -qq --no-install-recommends \
-    ca-certificates curl cups cups-client printer-driver-gutenprint >/dev/null
+    ca-certificates curl cups cups-client printer-driver-gutenprint polkitd >/dev/null
   systemctl enable --now cups >/dev/null
+}
+
+# Lets the agent's /poweroff and /reboot run `systemctl poweroff` and `systemctl reboot`, and
+# nothing else. polkit matches the user by name, and a DynamicUser's name only resolves with
+# libnss-systemd, so this creates a static pictory-agent user, which systemd then runs the
+# service as instead of a dynamic one. The -multiple-sessions actions are needed because the
+# kiosk's own desktop session is logged in, and -ignore-inhibit because the desktop may hold
+# a shutdown inhibitor.
+allow_power() {
+  say "Letting the agent power off and restart this machine"
+  if ! grep -q '^pictory-agent:' /etc/passwd; then
+    useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin pictory-agent
+  fi
+
+  mkdir -p /etc/polkit-1/rules.d
+  cat >/etc/polkit-1/rules.d/50-pictory-agent.rules <<'RULES'
+// Installed by https://pictory.id/agent.sh: lets the Pictory print agent power off or restart
+// the kiosk from its Settings screen.
+polkit.addRule(function (action, subject) {
+  if (
+    subject.user === "pictory-agent" &&
+    /^org\.freedesktop\.login1\.(power-off|reboot)(-multiple-sessions|-ignore-inhibit)?$/.test(action.id)
+  ) {
+    return polkit.Result.YES;
+  }
+});
+RULES
 }
 
 install_agent() {
@@ -442,6 +469,7 @@ main() {
   # Checked first so a missing AP_PASSPHRASE stops the run before anything is installed.
   [ "$AP_ENABLE" = 0 ] || resolve_ap_settings
   install_packages
+  allow_power
   install_agent
   setup_printer
   setup_wifi_ap

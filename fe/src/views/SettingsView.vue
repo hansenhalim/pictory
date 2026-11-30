@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useIntervalFn, useNow, useOnline } from '@vueuse/core'
-import { checkAgent, LOW_SHEETS } from '@/lib/agent'
+import { checkAgent, LOW_SHEETS, powerKiosk, type PowerAction } from '@/lib/agent'
 import { chooseDslr, DslrCamera, listCameras, listDslrs } from '@/lib/camera'
 import { canRecordClips } from '@/lib/clip'
 import { useDeviceStore } from '@/stores/device'
@@ -30,6 +30,8 @@ const printerStatus = ref<{ isReady: boolean; message: string; sheetsLeft: numbe
   null,
 )
 const isTestingPrinter = ref(false)
+const powerAction = ref<PowerAction | null>(null)
+const powerError = ref<string | null>(null)
 const isRetryingUploads = ref(false)
 
 const lastUpdatedAt = new Date(__BUILD_TIME__).toLocaleString(undefined, {
@@ -167,6 +169,27 @@ async function testPrinter() {
     }
   } finally {
     isTestingPrinter.value = false
+  }
+}
+
+const powerPrompts: Record<PowerAction, string> = {
+  poweroff: 'Turn off the kiosk?',
+  reboot: 'Restart the kiosk?',
+}
+
+async function power(action: PowerAction) {
+  if (!window.confirm(powerPrompts[action])) {
+    return
+  }
+
+  powerAction.value = action
+  powerError.value = null
+
+  try {
+    await powerKiosk(settingsStore.settings.agentUrl, action)
+  } catch (error) {
+    powerAction.value = null
+    powerError.value = `Could not ${action === 'poweroff' ? 'turn off' : 'restart'} the kiosk. ${errorMessage(error)}`
   }
 }
 
@@ -424,6 +447,26 @@ onMounted(() => {
           Sheets left: {{ printerStatus.sheetsLeft ?? 'unknown' }}
         </p>
       </template>
+
+      <div class="flex gap-3">
+        <button
+          type="button"
+          class="rounded bg-neutral-700 px-4 py-2 disabled:opacity-40"
+          :disabled="powerAction !== null"
+          @click="power('reboot')"
+        >
+          Restart kiosk
+        </button>
+        <button
+          type="button"
+          class="rounded bg-red-800 px-4 py-2 disabled:opacity-40"
+          :disabled="powerAction !== null"
+          @click="power('poweroff')"
+        >
+          Turn off kiosk
+        </button>
+      </div>
+      <p v-if="powerError" class="text-sm text-red-400">{{ powerError }}</p>
     </section>
 
     <section class="grid grid-cols-3 gap-4 rounded-lg bg-neutral-900 p-6 text-center">
@@ -473,5 +516,12 @@ onMounted(() => {
     </div>
 
     <p class="text-center text-sm text-neutral-500">Last updated {{ lastUpdatedAt }}</p>
+
+    <div
+      v-if="powerAction"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-neutral-950 text-2xl font-semibold"
+    >
+      {{ powerAction === 'poweroff' ? 'Shutting down…' : 'Restarting…' }}
+    </div>
   </main>
 </template>

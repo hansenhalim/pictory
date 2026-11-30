@@ -46,3 +46,14 @@ export async function printPaper(agentUrl: string, paper: Blob, sheets: number, 
     throw await failure(response)
   }
 }
+
+export type PowerAction = 'poweroff' | 'reboot'
+
+/** Turn the kiosk machine off, or restart it. The agent answers just before it goes down. */
+export async function powerKiosk(agentUrl: string, action: PowerAction) {
+  const response = await fetch(endpoint(agentUrl, `/${action}`), { method: 'POST' })
+
+  if (!response.ok) {
+    throw await failure(response)
+  }
+}
