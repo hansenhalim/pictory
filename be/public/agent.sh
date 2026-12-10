@@ -26,6 +26,12 @@
 #   AP_CHANNEL     36 40 44 48 149 153 157 161 (default: 36)
 #   AP_ENABLE      set to 0 to skip the access point and tethering setup
 #
+# It gives the kiosk a fixed address, 10.254.254.1, on a dummy interface (cf0) that comes up at
+# every boot. Cloudflare Tunnel routes and SSH targets can point at it, since the address USB
+# tethering hands out changes each time the phone is plugged in:
+#
+#   STABLE_IP      the fixed address (default: 10.254.254.1); set to 0 to skip it
+#
 # Re-run it at any time to upgrade the agent, to add the printer after plugging it in, or to
 # change the access point settings.
 
@@ -45,6 +51,8 @@ AP_IFACE="wlap0"
 AP_ADDRESS="192.168.50.1/24"
 AP_CONF="/etc/hostapd/pictory-ap.conf"
 TETHER_DRIVERS="rndis_host cdc_ncm ipheth"
+STABLE_IP="${STABLE_IP:-10.254.254.1}"
+STABLE_IFACE="cf0"
 
 say() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33mwarning:\033[0m %s\n' "$*" >&2; }
@@ -418,6 +426,48 @@ setup_wifi_ap() {
   prefer_usb_tethering
 }
 
+# cloudflared runs on this machine, so it always reaches an address on a local dummy interface,
+# whichever address the phone's tethering hands out. sshd listens on all addresses by default;
+# one with a ListenAddress in sshd_config needs this address added to it.
+setup_stable_ip() {
+  if [ "$STABLE_IP" = 0 ]; then
+    say "Skipping the fixed address (STABLE_IP=0)"
+    return
+  fi
+
+  say "Giving this machine the fixed address $STABLE_IP on $STABLE_IFACE"
+
+  # An earlier hand-made setup used cf-dummy.service for the same interface.
+  if [ -e /etc/systemd/system/cf-dummy.service ]; then
+    systemctl disable --now cf-dummy.service >/dev/null 2>&1 || true
+    rm -f /etc/systemd/system/cf-dummy.service
+  fi
+
+  cat >/etc/systemd/system/pictory-stable-ip.service <<EOF
+[Unit]
+Description=Fixed address $STABLE_IP on $STABLE_IFACE for Cloudflare Tunnel
+After=network-pre.target
+Before=network.target cloudflared.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStartPre=-ip link del $STABLE_IFACE
+ExecStart=ip link add $STABLE_IFACE type dummy
+ExecStart=ip addr add $STABLE_IP/32 dev $STABLE_IFACE
+ExecStart=ip link set $STABLE_IFACE up
+ExecStop=ip link del $STABLE_IFACE
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+  systemctl daemon-reload
+  systemctl enable pictory-stable-ip >/dev/null 2>&1
+  systemctl restart pictory-stable-ip \
+    || warn "could not set up $STABLE_IP; see: journalctl -u pictory-stable-ip -b"
+}
+
 # Lets the kiosk page call the agent on 127.0.0.1 without Chrome's Local Network Access prompt.
 grant_local_network_access() {
   say "Granting $KIOSK_ORIGIN local network access in Chrome and Chromium"
@@ -468,11 +518,14 @@ main() {
   check_system
   # Checked first so a missing AP_PASSPHRASE stops the run before anything is installed.
   [ "$AP_ENABLE" = 0 ] || resolve_ap_settings
+  [ "$STABLE_IP" = 0 ] || [[ "$STABLE_IP" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] \
+    || die "STABLE_IP must be an IPv4 address such as 10.254.254.1, or 0 to skip it"
   install_packages
   allow_power
   install_agent
   setup_printer
   setup_wifi_ap
+  setup_stable_ip
   grant_local_network_access
   report_wifi_ap
   report
