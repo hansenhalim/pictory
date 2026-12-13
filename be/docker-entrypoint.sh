@@ -33,6 +33,11 @@ if [ "$1" = "frankenphp" ]; then
         exit 1
     fi
 
+    # optimize rebuilds these caches anyway. Clear them first: if the host lost power right
+    # after a previous start, they can be left empty, and Laravel then can't boot at all, not
+    # even to rebuild them. packages.php and services.php are recreated on demand.
+    find bootstrap/cache -mindepth 1 ! -name .gitignore -delete
+
     drop_to_app_user php artisan optimize
     drop_to_app_user php artisan filament:optimize
 
