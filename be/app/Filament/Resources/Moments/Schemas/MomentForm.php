@@ -100,7 +100,7 @@ class MomentForm
             ->values()
             ->mapWithKeys(fn (Paper $paper, int $index): array => [
                 $paper->id => self::thumbnailLabel(
-                    $disk->temporaryUrl($paper->file_path, now()->addHour()),
+                    $disk->temporaryUrl($paper->thumbnailOrFilePath(), now()->addHour()),
                     str_pad((string) ($index + 1), 2, '0', STR_PAD_LEFT).' · '.$paper->created_at->format('j M Y H:i'),
                 ),
             ])
