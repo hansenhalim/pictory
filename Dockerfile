@@ -134,6 +134,12 @@ ENV APP_ENV=production \
 # The headers are deferred so they replace the route's copies rather than join them:
 # FrankenPHP adds PHP's headers to any Caddy already set, and a doubled
 # "same-origin, same-origin" is invalid, which leaves the page not isolated.
+#
+# PHP threads: FrankenPHP defaults to 2 per CPU, which is 2 on the 1-vCPU prod server.
+# Private files (papers, photos, clips) are streamed through PHP, and a slow client holds
+# a thread until its download finishes, so 2 slow downloads stalled the whole site. Start 4
+# and let FrankenPHP add more, up to 12, while requests are waiting for one. Most of those
+# extra threads only wait on the network, so they cost little CPU or memory.
 COPY <<'EOF' /etc/frankenphp/Caddyfile
 {
 	skip_install_trust
@@ -141,6 +147,8 @@ COPY <<'EOF' /etc/frankenphp/Caddyfile
 	{$CADDY_GLOBAL_OPTIONS}
 
 	frankenphp {
+		num_threads 4
+		max_threads 12
 		{$FRANKENPHP_CONFIG}
 	}
 }
