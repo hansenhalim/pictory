@@ -4,7 +4,7 @@
 # kiosk (fe/) built into public/kiosk and served at /kiosk.
 #
 # Build from the repository root:
-#   docker build -t registry.pictory.id/pictory:latest .
+#   docker build -t ghcr.io/hansenhalim/pictory:latest .
 #
 # The database is PostgreSQL. Pass its connection either as DB_URL
 # (postgresql://user:password@host:5432/pictory) or as DB_HOST, DB_PORT, DB_DATABASE,
@@ -17,7 +17,7 @@
 #     -e APP_URL=https://pictory.id \
 #     -e DB_URL=postgresql://pictory:secret@db:5432/pictory \
 #     -v pictory-storage:/app/storage \
-#     registry.pictory.id/pictory
+#     ghcr.io/hansenhalim/pictory
 #
 # To have FrankenPHP terminate TLS itself, add -e SERVER_NAME=pictory.id, publish 80, 443
 # and 443/udp, and mount a volume at /data so the certificates survive restarts.
@@ -28,9 +28,9 @@
 #     -e APP_KEY=base64:... \
 #     -e DB_URL=postgresql://pictory:secret@db:5432/pictory \
 #     -v pictory-storage:/app/storage \
-#     registry.pictory.id/pictory php artisan queue:work --tries=3
+#     ghcr.io/hansenhalim/pictory php artisan queue:work --tries=3
 #
-# Generate an APP_KEY once with: docker run --rm registry.pictory.id/pictory php artisan key:generate --show
+# Generate an APP_KEY once with: docker run --rm ghcr.io/hansenhalim/pictory php artisan key:generate --show
 #
 # Both containers must share the storage volume: uploaded photos and rendered clips are
 # stored on its local disk.
