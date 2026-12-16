@@ -39,6 +39,8 @@
 #   -e FILESYSTEM_DISK=r2 \
 #   -e R2_ENDPOINT=https://<account id>.r2.cloudflarestorage.com \
 #   -e R2_BUCKET=pictory -e R2_ACCESS_KEY_ID=... -e R2_SECRET_ACCESS_KEY=...
+#   -e R2_URL=https://r2.pictory.id   (the bucket's public custom domain; images shown on
+#                                       pages load from it, downloads stay signed)
 # The bucket needs a CORS rule letting APP_URL GET from it (the admin previews files from it).
 # The storage volume then only holds logs, caches and in-progress admin uploads.
 

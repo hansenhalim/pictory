@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Moment;
 use App\Models\Paper;
+use App\Support\FileUrls;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Storage;
@@ -26,7 +27,6 @@ class SharedMomentController extends Controller
         }
 
         $papers = $moment->papers()->oldest()->oldest('id')->get();
-        $disk = $this->disk();
         $expiresAt = now()->addHour();
 
         return view('moments.album', [
@@ -39,7 +39,7 @@ class SharedMomentController extends Controller
                 ->map(fn (Paper $paper, int $index): array => [
                     'number' => $index + 1,
                     'url' => route('moments.papers.shared', [$moment->slug, $paper->id]),
-                    'paperUrl' => $disk->temporaryUrl($paper->file_path, $expiresAt),
+                    'paperUrl' => FileUrls::preview($paper->file_path, $expiresAt),
                     'hasNote' => $paper->note !== null,
                 ])
                 ->chunk(4)
