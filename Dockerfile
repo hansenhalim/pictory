@@ -76,7 +76,7 @@ RUN npm run build
 # dependencies it pulls in, so only the runtime libraries stay.
 #
 # The PHP minor version is pinned: :latest moved to PHP 8.6, which composer.lock's packages
-# don't allow yet. Bump it together with composer.json's PHP constraint.
+# don't allow yet. Bump it once `composer update` brings versions that do.
 # ---------------------------------------------------------------------------
 FROM dunglas/frankenphp:1-php8.5-trixie AS base
 
