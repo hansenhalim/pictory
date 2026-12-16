@@ -74,8 +74,11 @@ RUN npm run build
 # Laravel, Filament and the app need (gd makes paper thumbnails, see RenderPaperThumbnail),
 # plus ffmpeg (clip papers are rendered with ffmpeg, see RenderClipPaper / RenderMomentCover). install-php-extensions removes the build
 # dependencies it pulls in, so only the runtime libraries stay.
+#
+# The PHP minor version is pinned: :latest moved to PHP 8.6, which composer.lock's packages
+# don't allow yet. Bump it together with composer.json's PHP constraint.
 # ---------------------------------------------------------------------------
-FROM dunglas/frankenphp:latest AS base
+FROM dunglas/frankenphp:1-php8.5-trixie AS base
 
 # pcntl lets `queue:work` stop gracefully on SIGTERM and enforce each job's $timeout.
 RUN install-php-extensions intl zip pdo_pgsql pcntl gd \
