@@ -65,9 +65,8 @@ class SharedMomentController extends Controller
         }
 
         $paper = $moment->papers()->findOrFail($paperId);
-        $disk = $this->disk();
-        $expiresAt = now()->addHour();
         $number = $index + 1;
+        $downloadName = (Str::slug($moment->name) ?: 'pictory').'-'.$this->padded($number);
 
         return view('moments.paper', [
             'moment' => $moment,
@@ -77,12 +76,8 @@ class SharedMomentController extends Controller
             'coverUrl' => $this->coverUrl($moment),
             'takenAt' => $paper->created_at,
             'note' => $paper->note,
-            'downloadName' => (Str::slug($moment->name) ?: 'pictory').'-'.$this->padded($number),
-            'paperUrl' => $disk->temporaryUrl($paper->file_path, $expiresAt),
-            'clipUrl' => $paper->clip_path ? $disk->temporaryUrl($paper->clip_path, $expiresAt) : null,
-            'photoUrls' => collect($paper->photos)
-                ->map(fn (array $photo): string => $disk->temporaryUrl($photo['file_path'], $expiresAt))
-                ->all(),
+            'downloadName' => $downloadName,
+            ...$paper->softCopyUrls($downloadName, now()->addHour()),
             'previousUrl' => $index > 0 ? route('moments.papers.shared', [$moment->slug, $paperIds[$index - 1]]) : null,
             'nextUrl' => $index < $paperIds->count() - 1 ? route('moments.papers.shared', [$moment->slug, $paperIds[$index + 1]]) : null,
         ]);

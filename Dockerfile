@@ -34,6 +34,13 @@
 #
 # Both containers must share the storage volume: uploaded photos and rendered clips are
 # stored on its local disk.
+#
+# Or keep them in Cloudflare R2 instead, so they survive losing the server: add
+#   -e FILESYSTEM_DISK=r2 \
+#   -e R2_ENDPOINT=https://<account id>.r2.cloudflarestorage.com \
+#   -e R2_BUCKET=pictory -e R2_ACCESS_KEY_ID=... -e R2_SECRET_ACCESS_KEY=...
+# The bucket needs a CORS rule letting APP_URL GET from it (the admin previews files from it).
+# The storage volume then only holds logs, caches and in-progress admin uploads.
 
 ARG NODE_VERSION=24
 
@@ -117,12 +124,16 @@ RUN composer dump-autoload --optimize --classmap-authoritative --no-dev \
 # ---------------------------------------------------------------------------
 FROM base AS runtime
 
+# Admin uploads wait on the local disk until the form is saved, even when FILESYSTEM_DISK is a
+# bucket: the browser then never uploads to the bucket itself, which would need the bucket to
+# accept uploads from APP_URL.
 ENV APP_ENV=production \
     APP_DEBUG=false \
     LOG_CHANNEL=stderr \
     DB_CONNECTION=pgsql \
     SERVER_NAME=:80 \
-    RUN_MIGRATIONS=true
+    RUN_MIGRATIONS=true \
+    LIVEWIRE_TEMPORARY_FILE_UPLOAD_DISK=local
 
 # The kiosk must be cross-origin isolated so web-gphoto2 can drive the DSLR (see the kiosk
 # route in routes/web.php). public/kiosk is a real directory, so without the rewrite below
