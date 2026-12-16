@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Moment;
 use App\Models\Paper;
+use App\Support\FileUrls;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Storage;
@@ -26,7 +27,6 @@ class SharedMomentController extends Controller
         }
 
         $papers = $moment->papers()->oldest()->oldest('id')->get();
-        $disk = $this->disk();
         $expiresAt = now()->addHour();
 
         return view('moments.album', [
@@ -39,7 +39,7 @@ class SharedMomentController extends Controller
                 ->map(fn (Paper $paper, int $index): array => [
                     'number' => $index + 1,
                     'url' => route('moments.papers.shared', [$moment->slug, $paper->id]),
-                    'paperUrl' => $disk->temporaryUrl($paper->file_path, $expiresAt),
+                    'paperUrl' => FileUrls::preview($paper->file_path, $expiresAt),
                     'hasNote' => $paper->note !== null,
                 ])
                 ->chunk(4)
@@ -65,9 +65,8 @@ class SharedMomentController extends Controller
         }
 
         $paper = $moment->papers()->findOrFail($paperId);
-        $disk = $this->disk();
-        $expiresAt = now()->addHour();
         $number = $index + 1;
+        $downloadName = (Str::slug($moment->name) ?: 'pictory').'-'.$this->padded($number);
 
         return view('moments.paper', [
             'moment' => $moment,
@@ -77,12 +76,8 @@ class SharedMomentController extends Controller
             'coverUrl' => $this->coverUrl($moment),
             'takenAt' => $paper->created_at,
             'note' => $paper->note,
-            'downloadName' => (Str::slug($moment->name) ?: 'pictory').'-'.$this->padded($number),
-            'paperUrl' => $disk->temporaryUrl($paper->file_path, $expiresAt),
-            'clipUrl' => $paper->clip_path ? $disk->temporaryUrl($paper->clip_path, $expiresAt) : null,
-            'photoUrls' => collect($paper->photos)
-                ->map(fn (array $photo): string => $disk->temporaryUrl($photo['file_path'], $expiresAt))
-                ->all(),
+            'downloadName' => $downloadName,
+            ...$paper->softCopyUrls($downloadName, now()->addHour()),
             'previousUrl' => $index > 0 ? route('moments.papers.shared', [$moment->slug, $paperIds[$index - 1]]) : null,
             'nextUrl' => $index < $paperIds->count() - 1 ? route('moments.papers.shared', [$moment->slug, $paperIds[$index + 1]]) : null,
         ]);

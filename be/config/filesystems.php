@@ -60,6 +60,32 @@ return [
             'report' => false,
         ],
 
+        /*
+         * Cloudflare R2, where production keeps papers, photos, clips and frames, so they
+         * survive losing the server. Choose it with FILESYSTEM_DISK=r2. Files stay private:
+         * the app links to them with presigned URLs, which R2 serves without passing through PHP.
+         * R2_URL is the bucket's public custom domain (https://r2.pictory.id): images shown on pages
+         * load from it instead (see App\Support\FileUrls).
+         *
+         * R2 ignores the region; "auto" is what it expects. The SDK's optional checksums are
+         * only sent where S3 requires them, since R2 doesn't implement all of them. Failures
+         * throw, so a kiosk upload that didn't reach the bucket fails and the kiosk retries it.
+         */
+        'r2' => [
+            'driver' => 's3',
+            'key' => env('R2_ACCESS_KEY_ID'),
+            'secret' => env('R2_SECRET_ACCESS_KEY'),
+            'region' => 'auto',
+            'bucket' => env('R2_BUCKET'),
+            'endpoint' => env('R2_ENDPOINT'),
+            'url' => env('R2_URL'),
+            'use_path_style_endpoint' => true,
+            'request_checksum_calculation' => 'when_required',
+            'response_checksum_validation' => 'when_required',
+            'throw' => true,
+            'report' => false,
+        ],
+
     ],
 
     /*

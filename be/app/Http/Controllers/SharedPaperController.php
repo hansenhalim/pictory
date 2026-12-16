@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\ShortCode;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
 
 class SharedPaperController extends Controller
@@ -18,16 +17,13 @@ class SharedPaperController extends Controller
             ->where('code', strtoupper($code))
             ->firstOrFail();
 
-        $disk = Storage::disk(config('filament.default_filesystem_disk'));
-        $expiresAt = now()->addHour();
+        $softCopyUrls = $shortCode->paper?->softCopyUrls("pictory-{$shortCode->code}", now()->addHour());
 
         return view('papers.shared', [
             'code' => $shortCode->code,
-            'paperUrl' => $shortCode->paper ? $disk->temporaryUrl($shortCode->paper->file_path, $expiresAt) : null,
-            'clipUrl' => $shortCode->paper?->clip_path ? $disk->temporaryUrl($shortCode->paper->clip_path, $expiresAt) : null,
-            'photoUrls' => collect($shortCode->paper?->photos)
-                ->map(fn (array $photo): string => $disk->temporaryUrl($photo['file_path'], $expiresAt))
-                ->all(),
+            'paperUrl' => $softCopyUrls['paperUrl'] ?? null,
+            'clipUrl' => $softCopyUrls['clipUrl'] ?? null,
+            'photoUrls' => $softCopyUrls['photoUrls'] ?? [],
             'feedbackUrl' => route('feedback.papers', $shortCode->code),
             'isRated' => $shortCode->paper?->feedback !== null,
             'noteUrl' => route('notes.papers', $shortCode->code),

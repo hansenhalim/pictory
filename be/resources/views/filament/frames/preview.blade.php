@@ -207,10 +207,12 @@
                 </div>
             </template>
 
+            {{-- Fetched with CORS: the download draws this image onto a canvas, which a bucket on another origin would otherwise taint. --}}
             <img
                 src="{{ $imageUrl }}"
                 alt="Frame preview"
                 x-ref="frame"
+                crossorigin="anonymous"
                 style="position: relative; display: block; width: 100%; height: auto;"
                 x-init="$el.complete && measure($el)"
                 x-on:load="measure($el)"

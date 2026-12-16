@@ -3,12 +3,12 @@
 namespace App\Filament\Resources\Papers\Schemas;
 
 use App\Models\Paper;
+use App\Support\FileUrls;
 use Filament\Infolists\Components\ImageEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Infolists\Components\ViewEntry;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Schema;
-use Illuminate\Support\Facades\Storage;
 
 class PaperInfolist
 {
@@ -43,7 +43,7 @@ class PaperInfolist
                         ->state(fn (Paper $record): array => collect($record->photos)
                             ->pluck('clip_path')
                             ->filter()
-                            ->map(fn (string $path): string => Storage::disk(config('filament.default_filesystem_disk'))->temporaryUrl($path, now()->addHour()))
+                            ->map(fn (string $path): string => FileUrls::preview($path))
                             ->values()
                             ->all())
                         ->placeholder('No clips from this session.'),
@@ -57,7 +57,7 @@ class PaperInfolist
                         ->label('Clip paper')
                         ->view('filament.papers.videos')
                         ->state(fn (Paper $record): array => $record->clip_path
-                            ? [Storage::disk(config('filament.default_filesystem_disk'))->temporaryUrl($record->clip_path, now()->addHour())]
+                            ? [FileUrls::preview($record->clip_path)]
                             : [])
                         ->placeholder('No clip paper for this session.'),
                 ])->columnSpan(['lg' => 2]),
