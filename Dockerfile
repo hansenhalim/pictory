@@ -4,7 +4,7 @@
 # kiosk (fe/) built into public/kiosk and served at /kiosk.
 #
 # Build from the repository root:
-#   docker build -t registry.pictory.id/pictory:latest .
+#   docker build -t ghcr.io/hansenhalim/pictory:latest .
 #
 # The database is PostgreSQL. Pass its connection either as DB_URL
 # (postgresql://user:password@host:5432/pictory) or as DB_HOST, DB_PORT, DB_DATABASE,
@@ -17,7 +17,7 @@
 #     -e APP_URL=https://pictory.id \
 #     -e DB_URL=postgresql://pictory:secret@db:5432/pictory \
 #     -v pictory-storage:/app/storage \
-#     registry.pictory.id/pictory
+#     ghcr.io/hansenhalim/pictory
 #
 # To have FrankenPHP terminate TLS itself, add -e SERVER_NAME=pictory.id, publish 80, 443
 # and 443/udp, and mount a volume at /data so the certificates survive restarts.
@@ -28,12 +28,21 @@
 #     -e APP_KEY=base64:... \
 #     -e DB_URL=postgresql://pictory:secret@db:5432/pictory \
 #     -v pictory-storage:/app/storage \
-#     registry.pictory.id/pictory php artisan queue:work --tries=3
+#     ghcr.io/hansenhalim/pictory php artisan queue:work --tries=3
 #
-# Generate an APP_KEY once with: docker run --rm registry.pictory.id/pictory php artisan key:generate --show
+# Generate an APP_KEY once with: docker run --rm ghcr.io/hansenhalim/pictory php artisan key:generate --show
 #
 # Both containers must share the storage volume: uploaded photos and rendered clips are
 # stored on its local disk.
+#
+# Or keep them in Cloudflare R2 instead, so they survive losing the server: add
+#   -e FILESYSTEM_DISK=r2 \
+#   -e R2_ENDPOINT=https://<account id>.r2.cloudflarestorage.com \
+#   -e R2_BUCKET=pictory -e R2_ACCESS_KEY_ID=... -e R2_SECRET_ACCESS_KEY=...
+#   -e R2_URL=https://r2.pictory.id   (the bucket's public custom domain; images shown on
+#                                       pages load from it, downloads stay signed)
+# The bucket needs a CORS rule letting APP_URL GET from it (the admin previews files from it).
+# The storage volume then only holds logs, caches and in-progress admin uploads.
 
 ARG NODE_VERSION=24
 
@@ -65,8 +74,11 @@ RUN npm run build
 # Laravel, Filament and the app need (gd makes paper thumbnails, see RenderPaperThumbnail),
 # plus ffmpeg (clip papers are rendered with ffmpeg, see RenderClipPaper / RenderMomentCover). install-php-extensions removes the build
 # dependencies it pulls in, so only the runtime libraries stay.
+#
+# The PHP minor version is pinned: :latest moved to PHP 8.6, which composer.lock's packages
+# don't allow yet. Bump it once `composer update` brings versions that do.
 # ---------------------------------------------------------------------------
-FROM dunglas/frankenphp:latest AS base
+FROM dunglas/frankenphp:1-php8.5-trixie AS base
 
 # pcntl lets `queue:work` stop gracefully on SIGTERM and enforce each job's $timeout.
 RUN install-php-extensions intl zip pdo_pgsql pcntl gd \
@@ -117,12 +129,16 @@ RUN composer dump-autoload --optimize --classmap-authoritative --no-dev \
 # ---------------------------------------------------------------------------
 FROM base AS runtime
 
+# Admin uploads wait on the local disk until the form is saved, even when FILESYSTEM_DISK is a
+# bucket: the browser then never uploads to the bucket itself, which would need the bucket to
+# accept uploads from APP_URL.
 ENV APP_ENV=production \
     APP_DEBUG=false \
     LOG_CHANNEL=stderr \
     DB_CONNECTION=pgsql \
     SERVER_NAME=:80 \
-    RUN_MIGRATIONS=true
+    RUN_MIGRATIONS=true \
+    LIVEWIRE_TEMPORARY_FILE_UPLOAD_DISK=local
 
 # The kiosk must be cross-origin isolated so web-gphoto2 can drive the DSLR (see the kiosk
 # route in routes/web.php). public/kiosk is a real directory, so without the rewrite below
@@ -134,6 +150,12 @@ ENV APP_ENV=production \
 # The headers are deferred so they replace the route's copies rather than join them:
 # FrankenPHP adds PHP's headers to any Caddy already set, and a doubled
 # "same-origin, same-origin" is invalid, which leaves the page not isolated.
+#
+# PHP threads: FrankenPHP defaults to 2 per CPU, which is 2 on the 1-vCPU prod server.
+# Private files (papers, photos, clips) are streamed through PHP, and a slow client holds
+# a thread until its download finishes, so 2 slow downloads stalled the whole site. Start 4
+# and let FrankenPHP add more, up to 12, while requests are waiting for one. Most of those
+# extra threads only wait on the network, so they cost little CPU or memory.
 COPY <<'EOF' /etc/frankenphp/Caddyfile
 {
 	skip_install_trust
@@ -141,6 +163,8 @@ COPY <<'EOF' /etc/frankenphp/Caddyfile
 	{$CADDY_GLOBAL_OPTIONS}
 
 	frankenphp {
+		num_threads 4
+		max_threads 12
 		{$FRANKENPHP_CONFIG}
 	}
 }

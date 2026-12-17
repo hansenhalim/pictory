@@ -10,6 +10,10 @@
 #   sudo install -m 644 pictory-agent.service /etc/systemd/system/
 #   sudo systemctl enable --now pictory-agent
 #
+# For the kiosk's power off and restart buttons, the installer also creates a static
+# pictory-agent system user (which DynamicUser then uses) and a polkit rule in
+# /etc/polkit-1/rules.d/50-pictory-agent.rules; see allow_power in agent.sh.
+#
 # The installer pre-grants the permission below. Otherwise Chrome asks for Local Network Access permission the first time https://pictory.id calls
 # the agent on 127.0.0.1. Accept it once from the kiosk's Settings > Test printer, or
 # pre-grant it with a managed policy, e.g. /etc/chromium/policies/managed/pictory.json:

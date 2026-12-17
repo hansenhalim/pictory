@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Moments\Schemas;
 use App\Models\Frame;
 use App\Models\Moment;
 use App\Models\Paper;
+use App\Support\FileUrls;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -12,7 +13,6 @@ use Filament\Forms\Components\ToggleButtons;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
-use Illuminate\Support\Facades\Storage;
 
 class MomentForm
 {
@@ -70,15 +70,13 @@ class MomentForm
      */
     private static function frameOptions(): array
     {
-        $disk = Storage::disk(config('filament.default_filesystem_disk'));
-
         return Frame::query()
             ->withCount('papers')
             ->latest()
             ->get()
             ->mapWithKeys(fn (Frame $frame): array => [
                 $frame->id => self::thumbnailLabel(
-                    $disk->temporaryUrl($frame->file_path, now()->addHour()),
+                    FileUrls::preview($frame->file_path),
                     "Frame {$frame->id} · ".trans_choice('{0} no papers|{1} 1 paper|[2,*] :count papers', $frame->papers_count)
                         .' · '.$frame->created_at->format('j M Y'),
                 ),
@@ -91,8 +89,6 @@ class MomentForm
      */
     private static function coverOptions(Moment $moment): array
     {
-        $disk = Storage::disk(config('filament.default_filesystem_disk'));
-
         return $moment->papers()
             ->oldest()
             ->oldest('id')
@@ -100,7 +96,7 @@ class MomentForm
             ->values()
             ->mapWithKeys(fn (Paper $paper, int $index): array => [
                 $paper->id => self::thumbnailLabel(
-                    $disk->temporaryUrl($paper->file_path, now()->addHour()),
+                    FileUrls::preview($paper->thumbnailOrFilePath()),
                     str_pad((string) ($index + 1), 2, '0', STR_PAD_LEFT).' · '.$paper->created_at->format('j M Y H:i'),
                 ),
             ])

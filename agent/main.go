@@ -6,13 +6,19 @@
 //
 // Endpoints:
 //
-//	GET  /health  reports whether the printer is known to CUPS, and how many sheets it has left
-//	POST /print   multipart: paper (PNG), copies (1-20), cut (bool)
+//	GET  /health    reports whether the printer is known to CUPS, and how many sheets it has left
+//	POST /print     multipart: paper (PNG), copies (1-20), cut (bool)
+//	POST /poweroff  turns the kiosk machine off
+//	POST /reboot    restarts the kiosk machine
 //
 // It listens on all interfaces (0.0.0.0:8001) by default, so other machines on the network
 // can reach it; pass -addr 127.0.0.1:8001 to keep it on loopback. Any origin may print by
 // default; pass -origins to accept only the listed ones, since any web page can send a form
-// POST to the agent.
+// POST to the agent. The same goes for /poweroff and /reboot, which is accepted because the
+// kiosk sits on the venue's private network.
+//
+// The agent runs unprivileged and powers off with `systemctl`, which asks logind; the
+// installer (be/public/agent.sh) adds a polkit rule that lets the pictory-agent user do that.
 //
 // Build for the kiosk with:
 //
@@ -78,6 +84,8 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", s.health)
 	mux.HandleFunc("POST /print", s.print)
+	mux.HandleFunc("POST /poweroff", s.power("poweroff"))
+	mux.HandleFunc("POST /reboot", s.power("reboot"))
 
 	httpServer := &http.Server{
 		Addr:              *addr,
@@ -227,6 +235,29 @@ func (s *server) print(w http.ResponseWriter, r *http.Request) {
 		"ok":     true,
 		"output": strings.TrimSpace(string(output)),
 	})
+}
+
+// power returns a handler that runs `systemctl <action>`. systemctl returns once logind has
+// started the shutdown, so the response still reaches the kiosk before the network goes down.
+func (s *server) power(action string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		output, err := s.run(r.Context(), "systemctl", action)
+		if err != nil {
+			s.log.Error(action, "err", err, "output", string(output))
+
+			reason := strings.TrimSpace(string(output))
+			if reason == "" {
+				reason = err.Error()
+			}
+
+			writeError(w, http.StatusBadGateway, "systemctl "+action+" failed: "+reason)
+			return
+		}
+
+		s.log.Info(action)
+
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	}
 }
 
 // lpArgs builds the lp command line. Single prints get top priority so a customer's

@@ -3,12 +3,15 @@
 namespace App\Models;
 
 use Database\Factories\PaperFactory;
+use DateTimeInterface;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\HeaderUtils;
 
 /**
  * @property string|null $thumbnail_path The paper scaled down for admin tables, once `RenderPaperThumbnail` has made it.
@@ -104,6 +107,46 @@ class Paper extends Model
     public function thumbnailOrFilePath(): string
     {
         return $this->thumbnail_path ?? $this->file_path;
+    }
+
+    /**
+     * Get short-lived links to the soft copy: the paper, its clip paper and its photos. Each one
+     * downloads under the given name with its extension, e.g. "pictory-K7Q2X9.png", and the photos
+     * with a counter, e.g. "pictory-K7Q2X9-2.jpg".
+     *
+     * The name travels in the link itself, because a bucket such as R2 is another origin and
+     * browsers ignore the `download` attribute on links to other origins. The local disk ignores
+     * it, but serves from this origin, where the `download` attribute works.
+     *
+     * @return array{paperUrl: string, clipUrl: string|null, photoUrls: list<string>}
+     */
+    public function softCopyUrls(string $downloadName, DateTimeInterface $expiresAt): array
+    {
+        $disk = Storage::disk(config('filament.default_filesystem_disk'));
+        $url = fn (string $path, string $fileName): string => $disk->temporaryUrl($path, $expiresAt, [
+            'ResponseContentDisposition' => self::attachment($fileName),
+        ]);
+
+        return [
+            'paperUrl' => $url($this->file_path, "{$downloadName}.png"),
+            'clipUrl' => $this->clip_path ? $url($this->clip_path, "{$downloadName}.mp4") : null,
+            'photoUrls' => collect($this->photos)
+                ->values()
+                ->map(fn (array $photo, int $index): string => $url($photo['file_path'], "{$downloadName}-".($index + 1).'.jpg'))
+                ->all(),
+        ];
+    }
+
+    /**
+     * A Content-Disposition that downloads under the given name. Names can come from a card's
+     * label, so path separators are replaced and the plain-ASCII fallback drops the rest.
+     */
+    private static function attachment(string $fileName): string
+    {
+        $fileName = str_replace(['/', '\\'], '-', $fileName);
+        $fallback = str_replace(['%', '"'], '', Str::ascii($fileName));
+
+        return HeaderUtils::makeDisposition(HeaderUtils::DISPOSITION_ATTACHMENT, $fileName, $fallback);
     }
 
     /**
