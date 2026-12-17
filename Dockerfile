@@ -70,15 +70,16 @@ COPY fe/ ./
 RUN npm run build
 
 # ---------------------------------------------------------------------------
-# Base PHP runtime: FrankenPHP (Caddy + PHP 8.5 on Debian trixie), the extensions
+# Base PHP runtime: FrankenPHP (Caddy + PHP 8.6 on Debian trixie), the extensions
 # Laravel, Filament and the app need (gd makes paper thumbnails, see RenderPaperThumbnail),
 # plus ffmpeg (clip papers are rendered with ffmpeg, see RenderClipPaper / RenderMomentCover). install-php-extensions removes the build
 # dependencies it pulls in, so only the runtime libraries stay.
 #
-# The PHP minor version is pinned: :latest moved to PHP 8.6, which composer.lock's packages
-# don't allow yet. Bump it once `composer update` brings versions that do.
+# The PHP minor version is pinned so a new PHP release can't reach production through :latest
+# before composer.lock's packages allow it. Bump it after `composer update` brings versions
+# that do (`composer why-not php <version>` lists what still blocks it).
 # ---------------------------------------------------------------------------
-FROM dunglas/frankenphp:1-php8.5-trixie AS base
+FROM dunglas/frankenphp:1-php8.6-trixie AS base
 
 # pcntl lets `queue:work` stop gracefully on SIGTERM and enforce each job's $timeout.
 RUN install-php-extensions intl zip pdo_pgsql pcntl gd \
