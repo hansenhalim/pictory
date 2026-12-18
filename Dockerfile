@@ -82,7 +82,12 @@ RUN npm run build
 FROM dunglas/frankenphp:1-php8.6-trixie AS base
 
 # pcntl lets `queue:work` stop gracefully on SIGTERM and enforce each job's $timeout.
-RUN install-php-extensions intl zip pdo_pgsql pcntl gd \
+# The PHP 8.6 image doesn't load mbstring, and symfony/polyfill-mbstring lets
+# `composer check-platform-reqs` pass without it, yet mb_strimwidth was still undefined at
+# runtime (artisan's console output crashed), so install the real extension.
+RUN install-php-extensions intl zip pdo_pgsql pcntl gd mbstring \
+    # Fail the build early if mbstring is missing (artisan's console output needs mb_strimwidth).
+    && php -r 'exit(function_exists("mb_strimwidth") ? 0 : 1);' \
     # Fail the build early if gd cannot write the WebP thumbnails.
     && php -r 'exit(gd_info()["WebP Support"] ? 0 : 1);' \
     && apt-get update \
