@@ -11,6 +11,7 @@ use App\Models\Paper;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
 use Filament\Forms\Components\TableSelect;
+use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\ImageColumn;
@@ -18,6 +19,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Livewire\Attributes\Computed;
 
 /**
  * Curate a moment: its papers in the order the client sees them, oldest first.
@@ -45,6 +47,10 @@ class PapersRelationManager extends RelationManager
                 TextColumn::make('number')
                     ->label('#')
                     ->rowIndex(),
+                TextColumn::make('cover')
+                    ->state(fn (Paper $record): ?string => $record->id === $this->coverPaperId ? 'Cover' : null)
+                    ->badge()
+                    ->tooltip('Shown when the link is shared, e.g. on WhatsApp.'),
                 TextColumn::make('frame_id')
                     ->label('Frame')
                     ->formatStateUsing(fn (int $state): string => "Frame {$state}")
@@ -85,6 +91,21 @@ class PapersRelationManager extends RelationManager
                     )),
             ])
             ->recordActions([
+                Action::make('setCover')
+                    ->label('Set as cover')
+                    ->icon(Heroicon::OutlinedPhoto)
+                    ->color('gray')
+                    ->hidden(fn (Paper $record): bool => $record->id === $this->coverPaperId)
+                    ->action(function (Paper $record): void {
+                        $this->ownerRecord->update(['cover_paper_id' => $record->id]);
+                        unset($this->coverPaperId);
+
+                        Notification::make()
+                            ->title('Cover set')
+                            ->body('Shown when the link is shared, e.g. on WhatsApp.')
+                            ->success()
+                            ->send();
+                    }),
                 Action::make('view')
                     ->icon(Heroicon::OutlinedEye)
                     ->color('gray')
@@ -92,7 +113,7 @@ class PapersRelationManager extends RelationManager
                 Action::make('remove')
                     ->icon(Heroicon::OutlinedMinusCircle)
                     ->color('danger')
-                    ->action(fn (Paper $record) => $this->ownerRecord->removePapers([$record->id])),
+                    ->action(fn (Paper $record) => $this->removePapers([$record->id])),
             ])
             ->toolbarActions([
                 BulkAction::make('remove')
@@ -100,9 +121,27 @@ class PapersRelationManager extends RelationManager
                     ->color('danger')
                     ->requiresConfirmation()
                     ->modalDescription('The papers stay in Papers, and can be added back.')
-                    ->action(fn (Collection $records) => $this->ownerRecord->removePapers($records->modelKeys()))
+                    ->action(fn (Collection $records) => $this->removePapers($records->modelKeys()))
                     ->deselectRecordsAfterCompletion(),
             ]);
+    }
+
+    /**
+     * The paper the link preview shows: the one the admin chose, or else the first one.
+     */
+    #[Computed]
+    public function coverPaperId(): ?int
+    {
+        return $this->ownerRecord->resolveCoverPaper()?->id;
+    }
+
+    /**
+     * @param  list<int|string>  $paperIds
+     */
+    private function removePapers(array $paperIds): void
+    {
+        $this->ownerRecord->removePapers($paperIds);
+        unset($this->coverPaperId);
     }
 
     /**
@@ -110,6 +149,7 @@ class PapersRelationManager extends RelationManager
      */
     private function notifyAdded(array $result): void
     {
+        unset($this->coverPaperId);
         MomentResource::papersAddedNotification($result)->send();
     }
 }

@@ -4,7 +4,6 @@ namespace App\Filament\Resources\Moments\Schemas;
 
 use App\Models\Frame;
 use App\Models\Moment;
-use App\Models\Paper;
 use App\Support\FileUrls;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
@@ -35,14 +34,6 @@ class MomentForm
                     ->helperText('Every paper shot with these frames is added, except those already in other moments.')
                     ->dehydrated(false)
                     ->visibleOn('create'),
-                Select::make('cover_paper_id')
-                    ->label('Cover paper')
-                    ->helperText('Shown when the link is shared, e.g. on WhatsApp.')
-                    ->placeholder('First paper')
-                    ->options(fn (Moment $record): array => self::coverOptions($record))
-                    ->allowHtml()
-                    ->native(false)
-                    ->visibleOn('edit'),
                 TextEntry::make('link')
                     ->state(fn (Moment $record): string => $record->url())
                     ->url(fn (Moment $record): string => $record->url(), shouldOpenInNewTab: true)
@@ -79,25 +70,6 @@ class MomentForm
                     FileUrls::preview($frame->file_path),
                     "Frame {$frame->id} · ".trans_choice('{0} no papers|{1} 1 paper|[2,*] :count papers', $frame->papers_count)
                         .' · '.$frame->created_at->format('j M Y'),
-                ),
-            ])
-            ->all();
-    }
-
-    /**
-     * @return array<int, string>
-     */
-    private static function coverOptions(Moment $moment): array
-    {
-        return $moment->papers()
-            ->oldest()
-            ->oldest('id')
-            ->get()
-            ->values()
-            ->mapWithKeys(fn (Paper $paper, int $index): array => [
-                $paper->id => self::thumbnailLabel(
-                    FileUrls::preview($paper->thumbnailOrFilePath()),
-                    str_pad((string) ($index + 1), 2, '0', STR_PAD_LEFT).' · '.$paper->created_at->format('j M Y H:i'),
                 ),
             ])
             ->all();
