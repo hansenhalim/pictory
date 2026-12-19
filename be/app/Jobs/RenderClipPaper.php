@@ -36,10 +36,10 @@ class RenderClipPaper implements ShouldQueue
     private const int FRAME_RATE = 30;
 
     /**
-     * The clip paper is scaled down to fit this on its longer side. It's watched on a phone, and
-     * at 1920 a render took over 500 MB, too close to the queue worker's 600 MB memory limit.
+     * The clip paper is scaled down to fit this on its longer side. A render at 1920 peaks at
+     * about 550 MB, so the queue worker's memory limit is 800 MB: raise it before this.
      */
-    private const int MAX_SIZE = 1440;
+    private const int MAX_SIZE = 1920;
 
     public int $tries = 3;
 
