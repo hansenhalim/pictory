@@ -31,6 +31,9 @@ return [
     'ffmpeg' => [
         'binary' => env('FFMPEG_BINARY', 'ffmpeg'),
         'ffprobe_binary' => env('FFPROBE_BINARY', 'ffprobe'),
+        // Off for now: on the sync queue the render runs inside the upload request and
+        // overruns PHP's 30s limit. Turn it back on once a queue worker renders it instead.
+        'render_clip_papers' => (bool) env('RENDER_CLIP_PAPERS', false),
     ],
 
     'slack' => [
