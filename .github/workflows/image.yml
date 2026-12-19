@@ -58,6 +58,9 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     environment: production
+    # A deploy takes about a minute, plus up to 330s for the queue worker to finish a render.
+    # Without a limit, a server that stops answering mid-deploy holds the job for hours.
+    timeout-minutes: 15
     steps:
       - name: Deploy
         env:
@@ -74,4 +77,5 @@ jobs:
 
           printf '%s\n%s\n' "$GHCR_USER" "$GHCR_TOKEN" \
             | ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+                -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
                 "deploy@$DEPLOY_HOST"

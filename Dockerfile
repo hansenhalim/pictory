@@ -22,8 +22,11 @@
 # To have FrankenPHP terminate TLS itself, add -e SERVER_NAME=pictory.id, publish 80, 443
 # and 443/udp, and mount a volume at /data so the certificates survive restarts.
 #
-# Run the queue worker (clip and cover rendering happens here) from the same image. A clip
-# render may take up to 300s, so give the worker that long to finish it on `docker stop`:
+# Run the queue worker (clip and cover rendering happens here) from the same image, with
+# QUEUE_CONNECTION=database on both containers. Never render on the sync queue: a render
+# inside a web request overruns PHP's 30s limit, and the killed request leaves its ffmpeg
+# running. A clip render may take up to 300s, so set DB_QUEUE_RETRY_AFTER=330 (else a long
+# render is picked up twice) and give the worker that long to finish it on `docker stop`:
 #   docker run -d --stop-timeout 330 \
 #     -e APP_KEY=base64:... \
 #     -e DB_URL=postgresql://pictory:secret@db:5432/pictory \
