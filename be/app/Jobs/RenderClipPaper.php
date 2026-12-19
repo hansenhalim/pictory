@@ -193,10 +193,14 @@ class RenderClipPaper implements ShouldQueue
             $seconds,
             '-r',
             (string) self::FRAME_RATE,
+            // Two threads and a fast preset keep the encode quick and its memory small on the
+            // 2-CPU, 1.6 GB server, which also runs the site and the database.
+            '-threads',
+            '2',
             '-c:v',
             'libx264',
             '-preset',
-            'medium',
+            'veryfast',
             '-crf',
             '20',
             '-pix_fmt',
