@@ -150,12 +150,13 @@ class Paper extends Model
     }
 
     /**
-     * Whether a clip paper can be rendered: the frame still exists, and every one of its slots
-     * has a photo with a clip.
+     * Whether a clip paper can be rendered: rendering is turned on, the frame still exists, and
+     * every one of its slots has a photo with a clip.
      */
     public function canRenderClipPaper(): bool
     {
-        return $this->frame !== null
+        return config('services.ffmpeg.render_clip_papers')
+            && $this->frame !== null
             && count($this->photos) === count($this->frame->slots)
             && collect($this->photos)->every(fn (array $photo): bool => $photo['clip_path'] !== null);
     }
