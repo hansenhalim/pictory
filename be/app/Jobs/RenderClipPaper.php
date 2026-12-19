@@ -35,8 +35,11 @@ class RenderClipPaper implements ShouldQueue
 
     private const int FRAME_RATE = 30;
 
-    /** The clip paper is scaled down to fit this on its longer side. */
-    private const int MAX_SIZE = 1920;
+    /**
+     * The clip paper is scaled down to fit this on its longer side. It's watched on a phone, and
+     * at 1920 a render took over 500 MB, too close to the queue worker's 600 MB memory limit.
+     */
+    private const int MAX_SIZE = 1440;
 
     public int $tries = 3;
 
@@ -117,45 +120,61 @@ class RenderClipPaper implements ShouldQueue
      * Build one ffmpeg run that composes the whole clip paper. Inputs are a white background,
      * the frame, then each slot's clip and its photo.
      *
+     * Everything is composed at the output size rather than the frame's own, and each still
+     * image is decoded once and repeated in the filter graph: a frame is several thousand
+     * pixels on a side, and frames at that size, decoded anew for every video frame, took more
+     * memory than the server can spare.
+     *
      * @param  list<array{clip: string, photo: string, clipSeconds: float, placements: list<array{x: int, y: int, width: int, height: int}>}>  $slots
      * @return list<string>
      */
     private function ffmpegCommand(string $framePath, array $slots, string $outputPath): array
     {
-        [$width, $height] = getimagesize($framePath);
-        $seconds = $this->number(max(array_column($slots, 'clipSeconds')) + self::FADE_SECONDS + self::HOLD_SECONDS);
-        $still = ['-loop', '1', '-framerate', (string) self::FRAME_RATE, '-t', $seconds];
+        [$frameWidth, $frameHeight] = getimagesize($framePath);
+        $scale = min(1, self::MAX_SIZE / max($frameWidth, $frameHeight));
+        $width = (int) floor($frameWidth * $scale / 2) * 2;
+        $height = (int) floor($frameHeight * $scale / 2) * 2;
+        $scaleX = $width / $frameWidth;
+        $scaleY = $height / $frameHeight;
+
+        $totalSeconds = max(array_column($slots, 'clipSeconds')) + self::FADE_SECONDS + self::HOLD_SECONDS;
+        $seconds = $this->number($totalSeconds);
+        $stillFrames = (int) ceil($totalSeconds * self::FRAME_RATE);
 
         $inputs = [
-            '-f',
-            'lavfi',
-            '-i',
-            "color=white:s={$width}x{$height}:r=".self::FRAME_RATE.":d={$seconds}",
-            ...$still,
-            '-i',
-            $framePath,
+            ...$this->input('-f', 'lavfi', '-i', "color=white:s={$width}x{$height}:r=".self::FRAME_RATE.":d={$seconds}"),
+            ...$this->input('-i', $framePath),
         ];
-        $filters = [];
+        $filters = ["[1:v]scale={$width}:{$height}[frame]"];
         $overlays = [];
 
         foreach ($slots as $index => $slot) {
             $clipInput = 2 + $index * 2;
             $photoInput = $clipInput + 1;
-            $inputs = [...$inputs, '-i', $slot['clip'], ...$still, '-i', $slot['photo']];
+            $inputs = [...$inputs, ...$this->input('-i', $slot['clip']), ...$this->input('-i', $slot['photo'])];
+
+            $placements = array_map(fn (array $placement): array => [
+                'x' => (int) round($placement['x'] * $scaleX),
+                'y' => (int) round($placement['y'] * $scaleY),
+                'width' => $this->evenCeil($placement['width'] * $scaleX),
+                'height' => $this->evenCeil($placement['height'] * $scaleY),
+            ], $slot['placements']);
 
             // Every placement of a photo shares its shape, so the slot is composed at the size
             // of the first and scaled for any other.
-            ['width' => $slotWidth, 'height' => $slotHeight] = $slot['placements'][0];
+            ['width' => $slotWidth, 'height' => $slotHeight] = $placements[0];
             $fit = $this->coverFilter($slotWidth, $slotHeight);
             $fadeOffset = $this->number($slot['clipSeconds']);
 
             $filters[] = "[{$clipInput}:v]{$fit},tpad=stop_mode=clone:stop_duration=".self::FADE_SECONDS."[clip{$index}]";
-            $filters[] = "[{$photoInput}:v]{$fit}[photo{$index}]";
+            // The photo is one decoded frame, repeated. setpts spaces the repeats a frame apart,
+            // and fps declares the rate again, which xfade needs to match the clip's.
+            $filters[] = "[{$photoInput}:v]{$fit},loop=loop={$stillFrames}:size=1,setpts=N/(".self::FRAME_RATE.'*TB),fps='.self::FRAME_RATE."[photo{$index}]";
             $filters[] = "[clip{$index}][photo{$index}]xfade=transition=fadewhite:duration=".self::FADE_SECONDS
                 .":offset={$fadeOffset},trim=duration={$seconds}"
-                .','.$this->splitFilter(count($slot['placements']), "slot{$index}_");
+                .','.$this->splitFilter(count($placements), "slot{$index}_");
 
-            foreach ($slot['placements'] as $placementIndex => $placement) {
+            foreach ($placements as $placementIndex => $placement) {
                 $label = "slot{$index}_{$placementIndex}";
 
                 if ($placement['width'] !== $slotWidth || $placement['height'] !== $slotHeight) {
@@ -174,10 +193,8 @@ class RenderClipPaper implements ShouldQueue
             $previous = "layer{$index}";
         }
 
-        $scale = min(1, self::MAX_SIZE / max($width, $height));
-        $outputWidth = (int) floor($width * $scale / 2) * 2;
-        $outputHeight = (int) floor($height * $scale / 2) * 2;
-        $filters[] = "[{$previous}][1:v]overlay=0:0,scale={$outputWidth}:{$outputHeight},format=yuv420p[out]";
+        // The frame is a single image: once it ends, overlay keeps showing its last frame.
+        $filters[] = "[{$previous}][frame]overlay=0:0:eof_action=repeat,format=yuv420p[out]";
 
         return [
             config('services.ffmpeg.binary'),
@@ -185,6 +202,10 @@ class RenderClipPaper implements ShouldQueue
             'error',
             '-y',
             ...$inputs,
+            // Filter and decode on one thread each: every extra thread holds frames of its own,
+            // and memory matters more here than speed.
+            '-filter_complex_threads',
+            '1',
             '-filter_complex',
             implode(';', $filters),
             '-map',
@@ -225,6 +246,22 @@ class RenderClipPaper implements ShouldQueue
         $labels = implode('', array_map(fn (int $index): string => "[{$prefix}{$index}]", range(0, $count - 1)));
 
         return "split={$count}{$labels}";
+    }
+
+    /**
+     * An input's arguments, decoded on a single thread.
+     *
+     * @return list<string>
+     */
+    private function input(string ...$arguments): array
+    {
+        return ['-threads', '1', ...$arguments];
+    }
+
+    /** Round a size up to an even number of pixels, as yuv420p needs. */
+    private function evenCeil(float $value): int
+    {
+        return (int) ceil($value / 2) * 2;
     }
 
     private function number(float $value): string
