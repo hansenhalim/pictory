@@ -24,8 +24,6 @@ class PapersTable
                 ImageColumn::make('thumbnail_path')
                     ->label('Paper')
                     ->state(fn (Paper $record): string => $record->thumbnailOrFilePath()),
-                TextColumn::make('ref')
-                    ->searchable(),
                 TextColumn::make('qrCard.label')
                     ->label('Card')
                     ->placeholder('—'),

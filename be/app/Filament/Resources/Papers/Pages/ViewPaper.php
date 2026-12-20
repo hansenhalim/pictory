@@ -9,6 +9,9 @@ use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
+use Filament\Support\Enums\Width;
+use Filament\Support\Icons\Heroicon;
+use Illuminate\Contracts\View\View;
 
 class ViewPaper extends ViewRecord
 {
@@ -17,6 +20,26 @@ class ViewPaper extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            Action::make('qrCode')
+                ->label('QR code')
+                ->icon(Heroicon::OutlinedQrCode)
+                ->color('gray')
+                ->visible(fn (Paper $record): bool => $record->shortCode !== null)
+                ->modalHeading('QR code')
+                ->modalDescription('The QR code printed on this paper.')
+                ->modalWidth(Width::Small)
+                ->modalContent(fn (Paper $record): View => view('filament.papers.short-qr-code', [
+                    'shortCode' => $record->shortCode,
+                ]))
+                ->modalSubmitAction(false)
+                ->modalCancelActionLabel('Close')
+                ->extraModalFooterActions(fn (Paper $record): array => [
+                    Action::make('openGuestPage')
+                        ->label('Open guest page')
+                        ->icon(Heroicon::OutlinedArrowTopRightOnSquare)
+                        ->color('gray')
+                        ->url(route('papers.shared', $record->shortCode->code), shouldOpenInNewTab: true),
+                ]),
             Action::make('renderClipPaper')
                 ->label('Render clip paper')
                 ->color('gray')
