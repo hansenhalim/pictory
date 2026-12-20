@@ -18,8 +18,6 @@ class PaperInfolist
             ->columns(['lg' => 5])
             ->components([
                 Group::make([
-                    TextEntry::make('ref')
-                        ->copyable(),
                     TextEntry::make('created_at')
                         ->dateTime(),
                     TextEntry::make('qrCard.label')
