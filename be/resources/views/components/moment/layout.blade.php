@@ -33,6 +33,7 @@
         <meta name="twitter:description" content="{{ $description }}">
         <meta name="twitter:image" content="{{ $imageUrl }}">
         <meta name="theme-color" content="{{ $moment->theme === 'light' ? '#f4f1ec' : '#080808' }}">
+        <link rel="apple-touch-icon" href="{{ asset('apple-touch-icon.png') }}">
 
         @fonts(['bodoni-moda', 'manrope'])
         @vite(['resources/css/moment.css'])
