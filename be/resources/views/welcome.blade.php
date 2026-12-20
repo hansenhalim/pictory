@@ -20,6 +20,7 @@
         <meta name="twitter:card" content="summary_large_image">
         <meta name="twitter:image" content="{{ asset('images/moment-cover.jpg') }}">
         <meta name="theme-color" content="#080808">
+        <link rel="apple-touch-icon" href="{{ asset('apple-touch-icon.png') }}">
 
         @fonts(['bodoni-moda', 'manrope'])
         @vite(['resources/css/welcome.css'])
